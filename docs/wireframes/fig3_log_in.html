@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Log In</title>
+<style>
+:root{--navy:#1e2a44;--bg:#eef1f5;--card:#fff;--line:#d5dbe3;--ink:#1f2937;--muted:#6b7280;
+--primary:#2f5bd3;--accent:#e8702a;--mk:#d92626}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font:14px/1.4 "Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg)}
+.mk{position:absolute;top:-11px;left:-11px;width:24px;height:24px;border-radius:50%;background:var(--mk);
+color:#fff;font:700 13px/24px "Segoe UI",Arial;text-align:center;box-shadow:0 0 0 2px #fff;z-index:20}
+.rel{position:relative}
+.mk.side{left:-34px;top:24px}
+.topbar .mk{top:17px;left:-32px}
+.topbar{height:58px;background:var(--navy);color:#fff;display:flex;align-items:center;padding:0 24px;gap:28px}
+.logo{border:1.5px dashed #9fb0d0;color:#c9d3e6;font-size:11px;letter-spacing:.08em;padding:6px 10px;border-radius:4px}
+.nav{display:flex;gap:26px;height:100%;align-items:stretch}
+.nav a{display:flex;align-items:center;color:#c9d3e6;text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+.nav a.on{color:#fff;border-bottom-color:#fff}
+.right{margin-left:auto;display:flex;align-items:center;gap:22px}
+.bell{position:relative;font-size:18px}
+.bell b{position:absolute;top:-6px;right:-9px;background:var(--accent);font-size:10px;border-radius:9px;padding:0 5px;line-height:16px}
+.lang{color:#c9d3e6}.lang b{color:#fff}
+.user{display:flex;align-items:center;gap:8px}
+.av{width:30px;height:30px;border-radius:50%;background:#c7d2fe;color:var(--navy);display:flex;align-items:center;
+justify-content:center;font-weight:700;font-size:12px}
+.page{padding:24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px 20px}
+.cardhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+h1{font-size:22px;margin:0 0 16px}
+h2{font-size:16px;margin:0}
+.btn{display:inline-block;border-radius:6px;padding:8px 14px;font-weight:600;font-size:13px;border:1px solid var(--line);background:#fff;color:var(--ink)}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.acc{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.sm{padding:6px 12px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:9px 10px;border-bottom:1px solid #edf0f4}
+.tag{display:inline-block;border-radius:10px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+.tag.p{background:#fdf2c4;color:#7a5600}.tag.r{background:#d9f3df;color:#1d6b35}.tag.c{background:#fbdcdc;color:#a32020}
+.lvl{font-size:13px}.lvl small{display:block;color:var(--muted);font-size:11px}
+.none{color:#a0a7b3}
+.chip{display:inline-block;background:#eef2ff;color:#3b4a8a;border-radius:10px;padding:2px 9px;font-size:12px;margin:2px 4px 2px 0}
+.warn{color:#9a5b00;font-weight:600;font-size:12px}
+.file{color:var(--primary)}
+.note{margin-top:12px;font-size:12px;color:var(--muted);background:#f6f7f9;border-radius:6px;padding:8px 10px}
+.field label{display:block;font-size:12px;font-weight:600;margin-bottom:5px}
+.field .in{border:1px solid #b9c2cf;border-radius:6px;padding:8px 10px;background:#fff;min-height:36px;display:flex;align-items:center;justify-content:space-between}
+.req{color:#c02626}
+.hint{font-size:11px;color:var(--muted);margin-top:4px}
+</style></head><body>
+<div style="min-height:100vh;background:var(--navy);display:flex;align-items:center;justify-content:center">
+  <div class="card" style="width:380px;padding:30px 32px">
+    <div style="text-align:center;margin-bottom:6px"><span class="logo" style="color:#7d8aa5;border-color:#b9c2cf">LOGO</span></div>
+    <h1 style="text-align:center;font-size:20px;margin:14px 0 4px">Skills &amp; Certifications</h1>
+    <p style="text-align:center;color:var(--muted);margin:0 0 20px;font-size:13px">Sign in to your Code.Hub account</p>
+    <div class="rel" style="background:#fbdcdc;color:#a32020;border-radius:6px;padding:9px 12px;font-size:13px;margin-bottom:16px">
+      <span class="mk side" style="top:6px">5</span>&#9888; The email or password is incorrect.</div>
+    <div class="field rel" style="margin-bottom:14px"><span class="mk side">1</span><label>Email</label>
+      <div class="in">eleni.markou@example.com</div></div>
+    <div class="field rel" style="margin-bottom:8px"><span class="mk side">2</span><label>Password</label>
+      <div class="in">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;<span class="none">&#128065;</span></div></div>
+    <div style="text-align:right;margin-bottom:18px"><span class="rel"><span class="mk" style="left:-30px;top:-3px">3</span>
+      <a style="color:var(--primary);font-size:13px;text-decoration:underline">Forgot password?</a></span></div>
+    <div class="rel"><span class="mk side" style="top:8px">4</span><span class="btn pri" style="display:block;text-align:center;padding:11px">Log in</span></div>
+    <div style="text-align:center;margin-top:20px;font-size:13px;color:var(--muted)"><b style="color:var(--ink)">EN</b> | EL</div>
+  </div>
+</div></body></html>

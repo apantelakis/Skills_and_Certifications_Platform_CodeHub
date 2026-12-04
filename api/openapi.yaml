@@ -1,0 +1,1696 @@
+openapi: 3.0.3
+info:
+  title: Code.Hub Skills and Certifications Platform API
+  version: 0.2.0
+  description: |
+    REST API of the Code.Hub Skills and Certifications Platform (Iteration 2 design).
+
+    Traceability: every operation names the use case (UC-xx) or requirement (NFR-xx) it realises,
+    as defined in the SRS v1.0 and the Use-Case Specifications. Tags match the design packages of
+    the Software Architecture Document (account, profile, skills, certification, review, reporting).
+
+    ## Authentication
+    1. `POST /api/auth/login` with email and password returns a JWT access token.
+    2. Send it on every other request as `Authorization: Bearer <token>`.
+    3. The token is short-lived (`expiresIn` seconds). Log out by discarding it.
+
+    ## Roles and access rules (NFR-02)
+    Each operation lists its allowed roles in `x-roles` and in its description.
+    On top of the role, object-level rules apply:
+    - **Learner:** only their own records.
+    - **Trainer:** only learners assigned to them (TrainerAssignment).
+    - **Administrator:** all records.
+
+    A request for a learner or record the caller may not see returns **404 Not Found**,
+    not 403, so the API does not reveal whether that learner or record exists.
+    **403 Forbidden** means the caller's *role* may never use the operation.
+
+    ## Errors
+    All errors use RFC 9457 Problem Details (`application/problem+json`, schema `Problem`).
+    `code` is a stable, machine-readable error code; the front end translates it into the
+    user's language (NFR-07), so the API never returns user-facing text.
+    Validation errors list each invalid field in `errors`.
+
+    | code | HTTP | Meaning |
+    |---|---|---|
+    | `VALIDATION_FAILED` | 400 | One or more fields are invalid; see `errors` |
+    | `CERT_EXPIRY_BEFORE_ISSUE` | 400 | Expiry date is not after the issue date (UC-08 A1) |
+    | `FILE_TYPE_NOT_ALLOWED` | 400 | File is not PDF, JPG or PNG (NFR-08) |
+    | `FILE_TOO_LARGE` | 400 | File is larger than 10 MB (NFR-08) |
+    | `EVIDENCE_LINK_OR_FILE_REQUIRED` | 400 | Evidence needs a link or a file (UC-07) |
+    | `FEEDBACK_REQUIRED` | 400 | Changes Required without feedback (UC-09 3a) |
+    | `ASSESSED_LEVEL_SKILLS_ONLY` | 400 | Assessed level sent for a certification |
+    | `TOKEN_INVALID_OR_EXPIRED` | 400 | Invitation or reset link is invalid, used or expired |
+    | `PASSWORD_TOO_WEAK` | 400 | Password does not meet the password policy |
+    | `INVALID_CREDENTIALS` | 401 | Wrong email or password (generic, UC-01 3a) |
+    | `UNAUTHENTICATED` | 401 | Missing, invalid or expired access token |
+    | `FORBIDDEN` | 403 | The caller's role may not use this operation |
+    | `NOT_FOUND` | 404 | Not found, or not visible to the caller |
+    | `EMAIL_ALREADY_EXISTS` | 409 | A user with this email exists (UC-03 1a) |
+    | `USER_ALREADY_ACTIVE` | 409 | Invitation cannot be resent to an active user |
+    | `DUPLICATE_NAME` | 409 | Name already used (category, skill in the same category, programme) |
+    | `SKILL_IN_USE` | 409 | Skill is used by learners; deactivate instead (UC-05 2b) |
+    | `SKILL_ALREADY_ON_PROFILE` | 409 | Skill already on the profile; `existingId` points to it (UC-06 2a) |
+    | `RECORD_NOT_PENDING` | 409 | Only Pending records can be reviewed (UC-09) |
+    | `ACCOUNT_LOCKED` | 423 | Locked for 15 minutes after 5 failed logins (UC-01 3b) |
+
+    ## Conventions
+    - IDs are 64-bit integers. A person is always identified by their **user id**
+      (`learnerId` and `trainerId` are user ids).
+    - Dates are ISO 8601 (`2026-11-25`); timestamps are ISO 8601 in UTC (`2026-11-25T10:15:30Z`).
+    - Paged lists take `page` (0-based) and `size` (default 20, max 100) and return a `page` object.
+    - Uploads use `multipart/form-data` (PDF, JPG or PNG, max 10 MB per file).
+    - Files are never public: they are downloaded through `GET /api/files/{fileId}`
+      with the same access rules as the record they belong to (NFR-03).
+    - Internal review is not verification by the issuer (NFR-12): the front end shows the
+      disclaimer on every record whose `reviewStatus` is `REVIEWED`.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Account
+    description: Login, password reset, invitations and user administration (UC-01, UC-02, UC-03)
+  - name: Profile
+    description: Learner profiles and programmes (UC-04)
+  - name: Skills
+    description: Skills catalogue, learner skills and evidence (UC-05, UC-06, UC-07)
+  - name: Certifications
+    description: Certification records and certificate uploads (UC-08)
+  - name: Files
+    description: Private download of uploaded certificates and evidence (NFR-03)
+  - name: Review
+    description: Review queue, review decisions, audit trail and trainer assignments (UC-09, NFR-10)
+  - name: Notifications
+    description: In-platform notifications (UC-09 step 4)
+  - name: Reporting
+    description: Admin overview search, filters and CSV export (UC-10, UC-11)
+
+paths:
+  # =====================================================================
+  # Account
+  # =====================================================================
+  /api/auth/login:
+    post:
+      tags: [Account]
+      operationId: login
+      summary: Log in (UC-01)
+      description: |
+        Returns an access token. Wrong email and wrong password give the same `INVALID_CREDENTIALS`
+        response, so the API does not reveal which emails have accounts.
+        After 5 failed attempts the account is locked for 15 minutes (`ACCOUNT_LOCKED`).
+      security: []
+      x-roles: [PUBLIC]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '423':
+          description: Account temporarily locked (`ACCOUNT_LOCKED`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/auth/logout:
+    post:
+      tags: [Account]
+      operationId: logout
+      summary: Log out (UC-01 step 5)
+      description: |
+        The API is stateless (JWT), so logging out means the client discards its token.
+        This endpoint exists so the client has one call to make and so logouts can be logged.
+      x-roles: [LEARNER, TRAINER, ADMINISTRATOR]
+      responses:
+        '204': { description: Logged out }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/auth/me:
+    get:
+      tags: [Account]
+      operationId: getCurrentUser
+      summary: Get the logged-in user
+      description: Used by the front end after login and on page reload to choose the home page for the role.
+      x-roles: [LEARNER, TRAINER, ADMINISTRATOR]
+      responses:
+        '200':
+          description: The current user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/auth/forgot-password:
+    post:
+      tags: [Account]
+      operationId: requestPasswordReset
+      summary: Request a password reset link (UC-02 steps 1-2)
+      description: |
+        Always returns 202, whether or not the email has an account (UC-02 1a: no account disclosure).
+        If it does, a single-use link valid for 60 minutes is emailed.
+      security: []
+      x-roles: [PUBLIC]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ForgotPasswordRequest' }
+      responses:
+        '202': { description: Request accepted }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/auth/reset-password:
+    post:
+      tags: [Account]
+      operationId: resetPassword
+      summary: Set a new password with a reset link (UC-02 steps 3-4)
+      description: |
+        The "enter the password twice" check of UC-02 step 3 happens in the front end;
+        the API receives the password once. An expired link returns `TOKEN_INVALID_OR_EXPIRED` (UC-02 3a).
+      security: []
+      x-roles: [PUBLIC]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenPasswordRequest' }
+      responses:
+        '204': { description: Password changed }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/auth/accept-invitation:
+    post:
+      tags: [Account]
+      operationId: acceptInvitation
+      summary: Activate an invited account by setting a password (UC-03 step 4)
+      description: The invitation link is valid for 7 days (UC-03 4a). The account becomes ACTIVE.
+      security: []
+      x-roles: [PUBLIC]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenPasswordRequest' }
+      responses:
+        '204': { description: Account activated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/admin/users:
+    get:
+      tags: [Account]
+      operationId: listUsers
+      summary: List users
+      x-roles: [ADMINISTRATOR]
+      parameters:
+        - name: role
+          in: query
+          schema: { $ref: '#/components/schemas/Role' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AccountStatus' }
+        - name: q
+          in: query
+          description: Matches name or email (case-insensitive, partial)
+          schema: { type: string, maxLength: 100 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of users
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Account]
+      operationId: inviteUser
+      summary: Invite a user (UC-03)
+      description: |
+        Creates the account with status INVITED and emails an invitation link valid for 7 days.
+        For a learner, `programmeIds` sets their programmes; for a trainer, `learnerIds` sets
+        their assigned learners. Users cannot register on their own.
+      x-roles: [ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InviteUserRequest' }
+      responses:
+        '201':
+          description: User invited
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/admin/users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    patch:
+      tags: [Account]
+      operationId: updateUser
+      summary: Update a user's name or enable/disable the account
+      description: Only the fields sent are changed. Setting `status` to DISABLED blocks login immediately.
+      x-roles: [ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateUserRequest' }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/admin/users/{userId}/resend-invitation:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [Account]
+      operationId: resendInvitation
+      summary: Resend an invitation (UC-03 4a)
+      description: Invalidates any earlier invitation link and emails a new one valid for 7 days.
+      x-roles: [ADMINISTRATOR]
+      responses:
+        '204': { description: Invitation resent }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # =====================================================================
+  # Profile
+  # =====================================================================
+  /api/profile:
+    get:
+      tags: [Profile]
+      operationId: getMyProfile
+      summary: Get my profile with the consolidated view (UC-04 steps 1-2)
+      x-roles: [LEARNER]
+      responses:
+        '200':
+          description: The learner's profile, programmes, skills and certifications
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnerProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Profile]
+      operationId: updateMyProfile
+      summary: Edit my name and professional background (UC-04 step 3)
+      description: Programmes cannot be changed here; only administrators assign programmes.
+      x-roles: [LEARNER]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateProfileRequest' }
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnerProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learners:
+    get:
+      tags: [Profile]
+      operationId: listLearners
+      summary: List the learners I can see
+      description: |
+        Trainers get their assigned learners; administrators get all learners.
+        For filtering by programme, skill, proficiency or certification status, administrators
+        use `GET /api/admin/learners`.
+      x-roles: [TRAINER, ADMINISTRATOR]
+      parameters:
+        - name: q
+          in: query
+          description: Matches learner name or email (case-insensitive, partial)
+          schema: { type: string, maxLength: 100 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of learners
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnerSummaryPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learners/{learnerId}:
+    parameters:
+      - $ref: '#/components/parameters/LearnerId'
+    get:
+      tags: [Profile]
+      operationId: getLearnerProfile
+      summary: Get a learner's profile with the consolidated view
+      description: Trainers only for assigned learners (otherwise 404); administrators for any learner.
+      x-roles: [TRAINER, ADMINISTRATOR]
+      responses:
+        '200':
+          description: The learner's profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnerProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/admin/learners/{learnerId}/programmes:
+    parameters:
+      - $ref: '#/components/parameters/LearnerId'
+    put:
+      tags: [Profile]
+      operationId: setLearnerProgrammes
+      summary: Set a learner's programmes
+      description: Replaces the learner's programme list with the one sent.
+      x-roles: [ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IdList' }
+      responses:
+        '200':
+          description: The learner's programmes after the change
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Programme' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/programmes:
+    get:
+      tags: [Profile]
+      operationId: listProgrammes
+      summary: List programmes
+      description: Inactive programmes are included only for administrators who ask for them.
+      x-roles: [TRAINER, ADMINISTRATOR]
+      parameters:
+        - $ref: '#/components/parameters/IncludeInactive'
+      responses:
+        '200':
+          description: Programmes ordered by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Programme' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Profile]
+      operationId: createProgramme
+      summary: Create a programme
+      x-roles: [ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProgrammeRequest' }
+      responses:
+        '201':
+          description: Programme created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Programme' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/programmes/{programmeId}:
+    parameters:
+      - name: programmeId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    put:
+      tags: [Profile]
+      operationId: updateProgramme
+      summary: Edit or deactivate a programme
+      x-roles: [ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProgrammeRequest' }
+      responses:
+        '200':
+          description: Updated programme
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Programme' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # =====================================================================
+  # Skills: catalogue
+  # =====================================================================
+  /api/skill-categories:
+    get:
+      tags: [Skills]
+      operationId: listSkillCategories
+      summary: Browse the skills catalogue by category (UC-05, UC-06)
+      description: Returns active categories with their active skills. Administrators can include inactive ones.
+      x-roles: [LEARNER, TRAINER, ADMINISTRATOR]
+      parameters:
+        - $ref: '#/components/parameters/IncludeInactive'
+      responses:
+        '200':
+          description: Categories ordered by name, each with its skills
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SkillCategory' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Skills]
+      operationId: createSkillCategory
+      summary: Create a skill category (UC-05)
+      x-roles: [ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkillCategoryRequest' }
+      responses:
+        '201':
+          description: Category created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SkillCategory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/skill-categories/{categoryId}:
+    parameters:
+      - name: categoryId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    put:
+      tags: [Skills]
+      operationId: updateSkillCategory
+      summary: Edit or deactivate a skill category (UC-05)
+      x-roles: [ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkillCategoryRequest' }
+      responses:
+        '200':
+          description: Updated category
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SkillCategory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/skills:
+    get:
+      tags: [Skills]
+      operationId: searchSkills
+      summary: Search the catalogue (UC-06 step 2)
+      x-roles: [LEARNER, TRAINER, ADMINISTRATOR]
+      parameters:
+        - name: q
+          in: query
+          description: Matches the skill name (case-insensitive, partial)
+          schema: { type: string, maxLength: 100 }
+        - name: categoryId
+          in: query
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/IncludeInactive'
+      responses:
+        '200':
+          description: Matching skills ordered by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Skill' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Skills]
+      operationId: createSkill
+      summary: Add a skill to the catalogue (UC-05)
+      description: Skill names are unique within a category, ignoring case (`DUPLICATE_NAME`, UC-05 2a).
+      x-roles: [ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkillRequest' }
+      responses:
+        '201':
+          description: Skill created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Skill' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/skills/{skillId}:
+    parameters:
+      - name: skillId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    put:
+      tags: [Skills]
+      operationId: updateSkill
+      summary: Edit or deactivate a skill (UC-05)
+      description: Set `active` to false to deactivate a skill that learners use (UC-05 2b).
+      x-roles: [ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkillRequest' }
+      responses:
+        '200':
+          description: Updated skill
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Skill' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Skills]
+      operationId: deleteSkill
+      summary: Delete an unused skill (UC-05 2b)
+      description: Fails with `SKILL_IN_USE` if any learner has the skill; deactivate it instead.
+      x-roles: [ADMINISTRATOR]
+      responses:
+        '204': { description: Skill deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # =====================================================================
+  # Skills: learner skills and evidence
+  # =====================================================================
+  /api/learner-skills:
+    get:
+      tags: [Skills]
+      operationId: listMySkills
+      summary: List the skills on my profile
+      x-roles: [LEARNER]
+      responses:
+        '200':
+          description: The learner's skills with evidence and latest review
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LearnerSkill' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Skills]
+      operationId: addMySkill
+      summary: Add a skill with self-declared proficiency (UC-06)
+      description: |
+        The skill is saved with status PENDING and shown as "Self-declared".
+        If the skill is already on the profile, returns 409 `SKILL_ALREADY_ON_PROFILE` with
+        `existingId`, so the front end can open it for editing (UC-06 2a).
+      x-roles: [LEARNER]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddLearnerSkillRequest' }
+      responses:
+        '201':
+          description: Skill added
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnerSkill' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/learner-skills/{learnerSkillId}:
+    parameters:
+      - $ref: '#/components/parameters/LearnerSkillId'
+    put:
+      tags: [Skills]
+      operationId: updateMySkill
+      summary: Change my self-declared proficiency
+      description: Changing the level sends the skill back to PENDING; the trainer-assessed level is kept.
+      x-roles: [LEARNER]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateLearnerSkillRequest' }
+      responses:
+        '200':
+          description: Updated skill
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnerSkill' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Skills]
+      operationId: removeMySkill
+      summary: Remove a skill from my profile
+      description: Also removes its evidence and review history.
+      x-roles: [LEARNER]
+      responses:
+        '204': { description: Skill removed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learner-skills/{learnerSkillId}/evidence:
+    parameters:
+      - $ref: '#/components/parameters/LearnerSkillId'
+    post:
+      tags: [Skills]
+      operationId: addEvidence
+      summary: Attach evidence to a skill (UC-07)
+      description: |
+        Evidence is a completed training, a project or a document. It needs a `linkUrl`, a `file`,
+        or both (`EVIDENCE_LINK_OR_FILE_REQUIRED`). Files must be PDF, JPG or PNG up to 10 MB (UC-07 3a).
+      x-roles: [LEARNER]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/EvidenceForm' }
+      responses:
+        '201':
+          description: Evidence attached
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evidence' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learner-skills/{learnerSkillId}/evidence/{evidenceId}:
+    parameters:
+      - $ref: '#/components/parameters/LearnerSkillId'
+      - name: evidenceId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    delete:
+      tags: [Skills]
+      operationId: removeEvidence
+      summary: Remove evidence from a skill
+      x-roles: [LEARNER]
+      responses:
+        '204': { description: Evidence removed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # =====================================================================
+  # Certifications
+  # =====================================================================
+  /api/certifications:
+    get:
+      tags: [Certifications]
+      operationId: listMyCertifications
+      summary: List my certifications
+      x-roles: [LEARNER]
+      responses:
+        '200':
+          description: The learner's certifications, newest issue date first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Certification' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Certifications]
+      operationId: addCertification
+      summary: Add a certification and upload the certificate (UC-08 basic flow)
+      description: |
+        Validates the data (UC-08 step 7), stores the record and file privately, sets the status
+        to PENDING and adds the record to the review queue of the learner's trainers (step 8).
+      x-roles: [LEARNER]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/CertificationForm' }
+      responses:
+        '201':
+          description: Certification saved and sent for review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Certification' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/certifications/{certificationId}:
+    parameters:
+      - $ref: '#/components/parameters/CertificationId'
+    put:
+      tags: [Certifications]
+      operationId: updateCertification
+      summary: Edit a certification (UC-08 A3)
+      description: |
+        Replaces all fields with the ones sent. Send `file` only to replace the certificate;
+        without it the current file is kept. A REVIEWED or CHANGES_REQUIRED record goes back
+        to PENDING; its review history is kept.
+      x-roles: [LEARNER]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/CertificationForm' }
+      responses:
+        '200':
+          description: Certification updated and sent for review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Certification' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Certifications]
+      operationId: deleteCertification
+      summary: Delete a certification
+      description: Also deletes the certificate file and the review history.
+      x-roles: [LEARNER]
+      responses:
+        '204': { description: Certification deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # =====================================================================
+  # Files
+  # =====================================================================
+  /api/files/{fileId}:
+    parameters:
+      - name: fileId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Files]
+      operationId: downloadFile
+      summary: Download a certificate or evidence file (NFR-03, UC-08 SR-1)
+      description: |
+        Allowed for the learner who owns the record, trainers assigned to that learner, and
+        administrators. Anyone else gets 404. Files are sent with `Content-Disposition: attachment`
+        and `X-Content-Type-Options: nosniff`.
+      x-roles: [LEARNER, TRAINER, ADMINISTRATOR]
+      responses:
+        '200':
+          description: The file
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="<original file name>"`'
+              schema: { type: string }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # =====================================================================
+  # Review
+  # =====================================================================
+  /api/reviews/pending:
+    get:
+      tags: [Review]
+      operationId: listPendingRecords
+      summary: Review queue (UC-09 step 1)
+      description: |
+        Pending skills and certifications, oldest first. Trainers see only their assigned
+        learners' records; administrators see all.
+      x-roles: [TRAINER, ADMINISTRATOR]
+      parameters:
+        - name: learnerId
+          in: query
+          description: Only this learner's records
+          schema: { type: integer, format: int64 }
+        - name: recordType
+          in: query
+          schema: { $ref: '#/components/schemas/RecordType' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of pending records
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PendingRecordPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/reviews:
+    get:
+      tags: [Review]
+      operationId: listReviewHistory
+      summary: Review history of one record (NFR-10 audit trail)
+      description: All decisions on the record, newest first. Same access rules as the record itself.
+      x-roles: [LEARNER, TRAINER, ADMINISTRATOR]
+      parameters:
+        - name: recordType
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/RecordType' }
+        - name: recordId
+          in: query
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Review decisions, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Review' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Review]
+      operationId: submitReview
+      summary: Review a record (UC-09 steps 3-4)
+      description: |
+        Sets the record to REVIEWED or CHANGES_REQUIRED, stores the decision in the audit trail
+        (who, when, feedback) and notifies the learner in the platform.
+        Feedback is required for CHANGES_REQUIRED (UC-09 3a). `assessedLevel` is allowed for skills only.
+        Trainers can review only their assigned learners' records (otherwise 404).
+      x-roles: [TRAINER, ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewRequest' }
+      responses:
+        '201':
+          description: Review recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Review' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/admin/trainers/{trainerId}/learners:
+    parameters:
+      - name: trainerId
+        in: path
+        required: true
+        description: The trainer's user id
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Review]
+      operationId: getTrainerAssignments
+      summary: List a trainer's assigned learners
+      x-roles: [ADMINISTRATOR]
+      responses:
+        '200':
+          description: The trainer's assigned learners
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LearnerSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Review]
+      operationId: setTrainerAssignments
+      summary: Set a trainer's assigned learners
+      description: Replaces the trainer's assignments with the learners sent. Controls what the trainer can see (NFR-02).
+      x-roles: [ADMINISTRATOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IdList' }
+      responses:
+        '200':
+          description: The trainer's assigned learners after the change
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LearnerSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # =====================================================================
+  # Notifications
+  # =====================================================================
+  /api/notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: List my notifications
+      x-roles: [LEARNER, TRAINER, ADMINISTRATOR]
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Notifications, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Notification' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/notifications/{notificationId}/read:
+    parameters:
+      - name: notificationId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      summary: Mark a notification as read
+      x-roles: [LEARNER, TRAINER, ADMINISTRATOR]
+      responses:
+        '204': { description: Marked as read }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # =====================================================================
+  # Reporting
+  # =====================================================================
+  /api/admin/learners:
+    get:
+      tags: [Reporting]
+      operationId: searchLearners
+      summary: Admin overview - search and filter learners (UC-10)
+      description: |
+        All filters are optional and combined with AND. An empty result returns 200 with an
+        empty `content` list (UC-10 3a).
+      x-roles: [ADMINISTRATOR]
+      parameters:
+        - $ref: '#/components/parameters/ProgrammeFilter'
+        - $ref: '#/components/parameters/SkillFilter'
+        - $ref: '#/components/parameters/MinLevelFilter'
+        - $ref: '#/components/parameters/LevelSourceFilter'
+        - $ref: '#/components/parameters/CertificationStatusFilter'
+        - $ref: '#/components/parameters/LearnerTextFilter'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: A page of matching learners
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnerSearchPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/admin/learners/export:
+    get:
+      tags: [Reporting]
+      operationId: exportLearnersCsv
+      summary: Export the filtered learners as CSV (UC-11)
+      description: |
+        Takes the same filters as `GET /api/admin/learners` and returns all matching rows (no paging)
+        as a UTF-8 CSV file with a byte-order mark, so Excel opens Greek characters correctly.
+        Columns: learner id, full name, email, programmes, skills (name:level), certifications
+        (title:status), pending records.
+      x-roles: [ADMINISTRATOR]
+      parameters:
+        - $ref: '#/components/parameters/ProgrammeFilter'
+        - $ref: '#/components/parameters/SkillFilter'
+        - $ref: '#/components/parameters/MinLevelFilter'
+        - $ref: '#/components/parameters/LevelSourceFilter'
+        - $ref: '#/components/parameters/CertificationStatusFilter'
+        - $ref: '#/components/parameters/LearnerTextFilter'
+      responses:
+        '200':
+          description: The CSV file
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="learners-YYYY-MM-DD.csv"`'
+              schema: { type: string }
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: Page number, starting at 0
+      schema: { type: integer, format: int32, minimum: 0, default: 0 }
+    Size:
+      name: size
+      in: query
+      description: Page size
+      schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 20 }
+    IncludeInactive:
+      name: includeInactive
+      in: query
+      description: Include deactivated items (administrators only; ignored for other roles)
+      schema: { type: boolean, default: false }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    LearnerId:
+      name: learnerId
+      in: path
+      required: true
+      description: The learner's user id
+      schema: { type: integer, format: int64 }
+    LearnerSkillId:
+      name: learnerSkillId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    CertificationId:
+      name: certificationId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    ProgrammeFilter:
+      name: programmeId
+      in: query
+      description: Learners enrolled in this programme
+      schema: { type: integer, format: int64 }
+    SkillFilter:
+      name: skillId
+      in: query
+      description: Learners who have this skill
+      schema: { type: integer, format: int64 }
+    MinLevelFilter:
+      name: minLevel
+      in: query
+      description: With `skillId`, learners at this proficiency level or higher
+      schema: { $ref: '#/components/schemas/ProficiencyLevel' }
+    LevelSourceFilter:
+      name: levelSource
+      in: query
+      description: |
+        Which proficiency `minLevel` is compared with. ANY matches if either the self-declared
+        or the trainer-assessed level qualifies.
+      schema: { $ref: '#/components/schemas/LevelSource' }
+    CertificationStatusFilter:
+      name: certificationStatus
+      in: query
+      description: Learners with at least one certification in this status
+      schema: { $ref: '#/components/schemas/CertificationStatusFilter' }
+    LearnerTextFilter:
+      name: q
+      in: query
+      description: Matches learner name or email (case-insensitive, partial)
+      schema: { type: string, maxLength: 100 }
+
+  responses:
+    BadRequest:
+      description: Invalid request (`VALIDATION_FAILED` or a more specific code)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            code: VALIDATION_FAILED
+            errors:
+              - field: expiryDate
+                code: CERT_EXPIRY_BEFORE_ISSUE
+    Unauthorized:
+      description: Not logged in, or the token is invalid or expired
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: The caller's role may not use this operation
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Not found, or not visible to the caller (see access rules)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: The request conflicts with the current state; see `code`
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    # ----------------------------------------------------------------- enums
+    Role:
+      type: string
+      enum: [ADMINISTRATOR, TRAINER, LEARNER]
+    AccountStatus:
+      type: string
+      enum: [INVITED, ACTIVE, DISABLED]
+    ProficiencyLevel:
+      type: string
+      description: Common scale (Glossary 2.7.2); default 4 levels until Code.Hub decides (OD-2)
+      enum: [BEGINNER, INTERMEDIATE, ADVANCED, EXPERT]
+    LevelSource:
+      type: string
+      enum: [SELF_DECLARED, TRAINER_ASSESSED, ANY]
+      default: ANY
+    ReviewStatus:
+      type: string
+      enum: [PENDING, REVIEWED, CHANGES_REQUIRED]
+    ReviewDecision:
+      type: string
+      description: The statuses a reviewer can set
+      enum: [REVIEWED, CHANGES_REQUIRED]
+    RecordType:
+      type: string
+      enum: [SKILL, CERTIFICATION]
+    EvidenceType:
+      type: string
+      enum: [TRAINING, PROJECT, DOCUMENT]
+    CertificationValidity:
+      type: string
+      description: |
+        Calculated from the expiry date (Glossary 2.8.3): NO_EXPIRY, VALID,
+        EXPIRING (expires within 90 days) or EXPIRED.
+      enum: [NO_EXPIRY, VALID, EXPIRING, EXPIRED]
+    CertificationStatusFilter:
+      type: string
+      description: UC-10 certification status filter; PENDING is the review status
+      enum: [VALID, EXPIRING, EXPIRED, PENDING]
+    NotificationType:
+      type: string
+      enum: [REVIEW_COMPLETED]
+
+    # ---------------------------------------------------------------- errors
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details with a machine-readable `code`
+      required: [status, code]
+      properties:
+        type: { type: string, format: uri-reference, default: about:blank }
+        title: { type: string, description: 'Short English summary for developers, not for users' }
+        status: { type: integer, format: int32 }
+        detail: { type: string, description: 'English detail for developers, not for users' }
+        instance: { type: string, format: uri-reference }
+        code: { type: string, description: 'Stable error code; see the table in the API description' }
+        errors:
+          type: array
+          description: Invalid fields, for VALIDATION_FAILED
+          items: { $ref: '#/components/schemas/FieldError' }
+        existingId:
+          type: integer
+          format: int64
+          description: For SKILL_ALREADY_ON_PROFILE, the id of the existing learner skill
+    FieldError:
+      type: object
+      required: [field, code]
+      properties:
+        field: { type: string, example: expiryDate }
+        code: { type: string, example: CERT_EXPIRY_BEFORE_ISSUE }
+
+    # ---------------------------------------------------------------- paging
+    PageMetadata:
+      type: object
+      required: [number, size, totalElements, totalPages]
+      properties:
+        number: { type: integer, format: int32, description: Current page, starting at 0 }
+        size: { type: integer, format: int32 }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer, format: int32 }
+    IdList:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          uniqueItems: true
+          items: { type: integer, format: int64 }
+
+    # --------------------------------------------------------------- account
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, format: password, maxLength: 128 }
+    LoginResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn, user]
+      properties:
+        accessToken: { type: string, description: JWT access token }
+        tokenType: { type: string, enum: [Bearer] }
+        expiresIn: { type: integer, format: int32, description: Seconds until the token expires, example: 1800 }
+        user: { $ref: '#/components/schemas/CurrentUser' }
+    CurrentUser:
+      type: object
+      required: [id, email, fullName, role]
+      properties:
+        id: { type: integer, format: int64 }
+        email: { type: string, format: email }
+        fullName: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+    TokenPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string, description: The token from the emailed link, maxLength: 200 }
+        password:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 128
+          description: Password policy to be confirmed with Code.Hub's privacy requirements
+    User:
+      type: object
+      required: [id, email, fullName, role, status, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        email: { type: string, format: email }
+        fullName: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        createdAt: { type: string, format: date-time }
+    UserPage:
+      type: object
+      required: [content, page]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/User' }
+        page: { $ref: '#/components/schemas/PageMetadata' }
+    InviteUserRequest:
+      type: object
+      required: [email, fullName, role]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        fullName: { type: string, minLength: 1, maxLength: 150 }
+        role: { $ref: '#/components/schemas/Role' }
+        programmeIds:
+          type: array
+          description: Learners only - programmes to enrol in
+          uniqueItems: true
+          items: { type: integer, format: int64 }
+        learnerIds:
+          type: array
+          description: Trainers only - learners (user ids) to assign
+          uniqueItems: true
+          items: { type: integer, format: int64 }
+    UpdateUserRequest:
+      type: object
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 150 }
+        status:
+          type: string
+          description: Enable or disable the account
+          enum: [ACTIVE, DISABLED]
+
+    # --------------------------------------------------------------- profile
+    Programme:
+      type: object
+      required: [id, name, active]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string, example: Java Bootcamp }
+        description: { type: string, nullable: true }
+        active: { type: boolean }
+    ProgrammeRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        description: { type: string, nullable: true, maxLength: 2000 }
+        active: { type: boolean, default: true }
+    LearnerSummary:
+      type: object
+      required: [id, fullName, email]
+      properties:
+        id: { type: integer, format: int64, description: The learner's user id }
+        fullName: { type: string }
+        email: { type: string, format: email }
+    LearnerSummaryPage:
+      type: object
+      required: [content, page]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/LearnerSummary' }
+        page: { $ref: '#/components/schemas/PageMetadata' }
+    LearnerProfile:
+      type: object
+      description: Learner profile with the consolidated view of skills and certifications (Glossary 2.1)
+      required: [id, fullName, email, programmes, skills, certifications]
+      properties:
+        id: { type: integer, format: int64, description: The learner's user id }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        professionalBackground: { type: string, nullable: true }
+        programmes:
+          type: array
+          items: { $ref: '#/components/schemas/Programme' }
+        skills:
+          type: array
+          items: { $ref: '#/components/schemas/LearnerSkill' }
+        certifications:
+          type: array
+          items: { $ref: '#/components/schemas/Certification' }
+    UpdateProfileRequest:
+      type: object
+      required: [fullName]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 150 }
+        professionalBackground: { type: string, nullable: true, maxLength: 5000 }
+
+    # ---------------------------------------------------------------- skills
+    Skill:
+      type: object
+      required: [id, name, categoryId, categoryName, active]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string, example: Java }
+        description: { type: string, nullable: true }
+        categoryId: { type: integer, format: int64 }
+        categoryName: { type: string, example: Programming Languages }
+        active: { type: boolean }
+    SkillRequest:
+      type: object
+      required: [name, categoryId]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, nullable: true, maxLength: 2000 }
+        categoryId: { type: integer, format: int64 }
+        active: { type: boolean, default: true }
+    SkillCategory:
+      type: object
+      required: [id, name, active, skills]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string, example: Programming Languages }
+        description: { type: string, nullable: true }
+        active: { type: boolean }
+        skills:
+          type: array
+          items: { $ref: '#/components/schemas/Skill' }
+    SkillCategoryRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, nullable: true, maxLength: 2000 }
+        active: { type: boolean, default: true }
+    LearnerSkill:
+      type: object
+      description: |
+        A skill on a learner's profile. `selfDeclaredLevel` and `assessedLevel` are always shown
+        separately and labelled (brief: "clearly distinguish").
+      required: [id, skill, selfDeclaredLevel, reviewStatus, evidence, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        skill: { $ref: '#/components/schemas/Skill' }
+        selfDeclaredLevel: { $ref: '#/components/schemas/ProficiencyLevel' }
+        assessedLevel:
+          description: Trainer-assessed level; absent until a reviewer sets it
+          allOf:
+            - $ref: '#/components/schemas/ProficiencyLevel'
+          nullable: true
+        reviewStatus: { $ref: '#/components/schemas/ReviewStatus' }
+        latestReview:
+          description: The most recent review decision, e.g. to show feedback for CHANGES_REQUIRED
+          allOf:
+            - $ref: '#/components/schemas/Review'
+          nullable: true
+        evidence:
+          type: array
+          items: { $ref: '#/components/schemas/Evidence' }
+        updatedAt: { type: string, format: date-time }
+    AddLearnerSkillRequest:
+      type: object
+      required: [skillId, selfDeclaredLevel]
+      properties:
+        skillId: { type: integer, format: int64 }
+        selfDeclaredLevel: { $ref: '#/components/schemas/ProficiencyLevel' }
+    UpdateLearnerSkillRequest:
+      type: object
+      required: [selfDeclaredLevel]
+      properties:
+        selfDeclaredLevel: { $ref: '#/components/schemas/ProficiencyLevel' }
+    Evidence:
+      type: object
+      required: [id, type, title, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        type: { $ref: '#/components/schemas/EvidenceType' }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        linkUrl: { type: string, format: uri, nullable: true, example: 'https://github.com/example/project' }
+        file:
+          allOf:
+            - $ref: '#/components/schemas/FileRef'
+          nullable: true
+        createdAt: { type: string, format: date-time }
+    EvidenceForm:
+      type: object
+      required: [type, title]
+      properties:
+        type: { $ref: '#/components/schemas/EvidenceType' }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        linkUrl: { type: string, format: uri, maxLength: 2048 }
+        file: { type: string, format: binary, description: 'PDF, JPG or PNG, max 10 MB' }
+
+    # --------------------------------------------------------- certifications
+    FileRef:
+      type: object
+      description: Metadata of a private file; download it with GET /api/files/{id}
+      required: [id, originalFilename, contentType, sizeBytes]
+      properties:
+        id: { type: integer, format: int64 }
+        originalFilename: { type: string, example: aws-ccp.pdf }
+        contentType: { type: string, enum: [application/pdf, image/jpeg, image/png] }
+        sizeBytes: { type: integer, format: int64 }
+    Certification:
+      type: object
+      required: [id, title, issuingOrganisation, issueDate, reviewStatus, validity, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        title: { type: string, example: AWS Certified Cloud Practitioner }
+        issuingOrganisation: { type: string, example: Amazon Web Services }
+        issueDate: { type: string, format: date }
+        expiryDate: { type: string, format: date, nullable: true }
+        credentialId: { type: string, nullable: true, example: AWS-CCP-48213 }
+        verificationUrl: { type: string, format: uri, nullable: true }
+        file:
+          allOf:
+            - $ref: '#/components/schemas/FileRef'
+          nullable: true
+        reviewStatus: { $ref: '#/components/schemas/ReviewStatus' }
+        validity: { $ref: '#/components/schemas/CertificationValidity' }
+        latestReview:
+          description: The most recent review decision, e.g. to show feedback for CHANGES_REQUIRED
+          allOf:
+            - $ref: '#/components/schemas/Review'
+          nullable: true
+        updatedAt: { type: string, format: date-time }
+    CertificationForm:
+      type: object
+      description: UC-08 Add Certification dialog fields
+      required: [title, issuingOrganisation, issueDate]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        issuingOrganisation: { type: string, minLength: 1, maxLength: 200 }
+        issueDate: { type: string, format: date }
+        expiryDate: { type: string, format: date, description: Optional; must be after issueDate }
+        credentialId: { type: string, maxLength: 100 }
+        verificationUrl: { type: string, format: uri, maxLength: 2048 }
+        file: { type: string, format: binary, description: 'Certificate file: PDF, JPG or PNG, max 10 MB' }
+
+    # ---------------------------------------------------------------- review
+    PendingRecord:
+      type: object
+      description: One item in the review queue
+      required: [recordType, recordId, learner, title, submittedAt]
+      properties:
+        recordType: { $ref: '#/components/schemas/RecordType' }
+        recordId: { type: integer, format: int64 }
+        learner: { $ref: '#/components/schemas/LearnerSummary' }
+        title: { type: string, description: Skill name or certification title }
+        submittedAt: { type: string, format: date-time, description: When the record was created or last edited }
+    PendingRecordPage:
+      type: object
+      required: [content, page]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/PendingRecord' }
+        page: { $ref: '#/components/schemas/PageMetadata' }
+    ReviewRequest:
+      type: object
+      required: [recordType, recordId, status]
+      properties:
+        recordType: { $ref: '#/components/schemas/RecordType' }
+        recordId: { type: integer, format: int64 }
+        status: { $ref: '#/components/schemas/ReviewDecision' }
+        feedback: { type: string, maxLength: 5000, description: Required for CHANGES_REQUIRED }
+        assessedLevel:
+          description: Skills only - the trainer-assessed proficiency
+          allOf:
+            - $ref: '#/components/schemas/ProficiencyLevel'
+    Review:
+      type: object
+      description: One decision in a record's audit trail (NFR-10)
+      required: [id, recordType, recordId, reviewer, status, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        recordType: { $ref: '#/components/schemas/RecordType' }
+        recordId: { type: integer, format: int64 }
+        reviewer:
+          type: object
+          required: [id, fullName]
+          properties:
+            id: { type: integer, format: int64 }
+            fullName: { type: string }
+        status: { $ref: '#/components/schemas/ReviewDecision' }
+        feedback: { type: string, nullable: true }
+        assessedLevel:
+          allOf:
+            - $ref: '#/components/schemas/ProficiencyLevel'
+          nullable: true
+        createdAt: { type: string, format: date-time }
+
+    # --------------------------------------------------------- notifications
+    Notification:
+      type: object
+      description: The front end builds the translated message from `type` and `review` (NFR-07)
+      required: [id, type, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        type: { $ref: '#/components/schemas/NotificationType' }
+        review:
+          allOf:
+            - $ref: '#/components/schemas/Review'
+          nullable: true
+        recordTitle: { type: string, nullable: true, description: Skill name or certification title }
+        readAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    # ------------------------------------------------------------- reporting
+    LearnerSearchRow:
+      type: object
+      description: One row of the Admin Overview table
+      required: [learner, programmes, skillCount, certificationCount, pendingCount]
+      properties:
+        learner: { $ref: '#/components/schemas/LearnerSummary' }
+        programmes:
+          type: array
+          items: { type: string }
+          description: Programme names
+        skillCount: { type: integer, format: int32 }
+        certificationCount: { type: integer, format: int32 }
+        expiringCount: { type: integer, format: int32, description: Certifications expiring within 90 days }
+        expiredCount: { type: integer, format: int32 }
+        pendingCount: { type: integer, format: int32, description: Skills and certifications waiting for review }
+        matchedSkill:
+          type: object
+          nullable: true
+          description: When filtering by skill, the learner's levels for that skill
+          properties:
+            selfDeclaredLevel: { $ref: '#/components/schemas/ProficiencyLevel' }
+            assessedLevel:
+              allOf:
+                - $ref: '#/components/schemas/ProficiencyLevel'
+              nullable: true
+    LearnerSearchPage:
+      type: object
+      required: [content, page]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/LearnerSearchRow' }
+        page: { $ref: '#/components/schemas/PageMetadata' }

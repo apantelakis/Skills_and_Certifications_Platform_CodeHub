@@ -1,0 +1,88 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>My Profile</title>
+<style>
+:root{--navy:#1e2a44;--bg:#eef1f5;--card:#fff;--line:#d5dbe3;--ink:#1f2937;--muted:#6b7280;
+--primary:#2f5bd3;--accent:#e8702a;--mk:#d92626}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font:14px/1.4 "Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg)}
+.mk{position:absolute;top:-11px;left:-11px;width:24px;height:24px;border-radius:50%;background:var(--mk);
+color:#fff;font:700 13px/24px "Segoe UI",Arial;text-align:center;box-shadow:0 0 0 2px #fff;z-index:20}
+.rel{position:relative}
+.mk.side{left:-34px;top:24px}
+.topbar .mk{top:17px;left:-32px}
+.topbar{height:58px;background:var(--navy);color:#fff;display:flex;align-items:center;padding:0 24px;gap:28px}
+.logo{border:1.5px dashed #9fb0d0;color:#c9d3e6;font-size:11px;letter-spacing:.08em;padding:6px 10px;border-radius:4px}
+.nav{display:flex;gap:26px;height:100%;align-items:stretch}
+.nav a{display:flex;align-items:center;color:#c9d3e6;text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+.nav a.on{color:#fff;border-bottom-color:#fff}
+.right{margin-left:auto;display:flex;align-items:center;gap:22px}
+.bell{position:relative;font-size:18px}
+.bell b{position:absolute;top:-6px;right:-9px;background:var(--accent);font-size:10px;border-radius:9px;padding:0 5px;line-height:16px}
+.lang{color:#c9d3e6}.lang b{color:#fff}
+.user{display:flex;align-items:center;gap:8px}
+.av{width:30px;height:30px;border-radius:50%;background:#c7d2fe;color:var(--navy);display:flex;align-items:center;
+justify-content:center;font-weight:700;font-size:12px}
+.page{padding:24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px 20px}
+.cardhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+h1{font-size:22px;margin:0 0 16px}
+h2{font-size:16px;margin:0}
+.btn{display:inline-block;border-radius:6px;padding:8px 14px;font-weight:600;font-size:13px;border:1px solid var(--line);background:#fff;color:var(--ink)}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.acc{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.sm{padding:6px 12px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:9px 10px;border-bottom:1px solid #edf0f4}
+.tag{display:inline-block;border-radius:10px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+.tag.p{background:#fdf2c4;color:#7a5600}.tag.r{background:#d9f3df;color:#1d6b35}.tag.c{background:#fbdcdc;color:#a32020}
+.lvl{font-size:13px}.lvl small{display:block;color:var(--muted);font-size:11px}
+.none{color:#a0a7b3}
+.chip{display:inline-block;background:#eef2ff;color:#3b4a8a;border-radius:10px;padding:2px 9px;font-size:12px;margin:2px 4px 2px 0}
+.warn{color:#9a5b00;font-weight:600;font-size:12px}
+.file{color:var(--primary)}
+.note{margin-top:12px;font-size:12px;color:var(--muted);background:#f6f7f9;border-radius:6px;padding:8px 10px}
+.field label{display:block;font-size:12px;font-weight:600;margin-bottom:5px}
+.field .in{border:1px solid #b9c2cf;border-radius:6px;padding:8px 10px;background:#fff;min-height:36px;display:flex;align-items:center;justify-content:space-between}
+.req{color:#c02626}
+.hint{font-size:11px;color:var(--muted);margin-top:4px}
+</style></head><body>
+
+<div class="topbar">
+  <span class="logo">LOGO</span>
+  <nav class="nav rel"><span class="mk">1</span><a class="on">My Profile</a><a class="">Skills</a><a class="">Certifications</a></nav>
+  <div class="right rel"><span class="mk">2</span>
+    <span class="bell">&#128276;<b>2</b></span>
+    <span class="lang"><b>EN</b> | EL</span>
+    <span class="user"><span class="av">EM</span>Eleni Markou &#9662;</span>
+  </div>
+</div>
+<div class="page" style="display:grid;grid-template-columns:300px 1fr;gap:24px;align-items:start">
+  <div class="card rel"><span class="mk">3</span>
+    <div style="display:flex;gap:14px;align-items:center">
+      <div class="av" style="width:64px;height:64px;font-size:22px">EM</div>
+      <div><h2 style="font-size:18px">Eleni Markou</h2><div style="color:var(--muted);font-size:13px">Learner</div></div>
+    </div>
+    <p style="font-size:13px;margin:14px 0 10px"><b>Professional background</b><br>
+      Former accountant moving into software development; 2 years of Excel/VBA automation.</p>
+    <div style="font-size:12px;font-weight:600;margin-bottom:4px">Code.Hub programmes</div>
+    <span class="chip">Java Bootcamp 2026</span><span class="chip">Cloud Fundamentals</span>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:10px 0">
+      <div><b style="font-size:20px">5</b><br><small>Skills</small></div>
+      <div><b style="font-size:20px">3</b><br><small>Certifications</small></div>
+      <div><b style="font-size:20px">2</b><br><small>Pending</small></div>
+    </div>
+    <span class="btn" style="width:100%;text-align:center">Edit profile</span>
+  </div>
+  <div style="display:grid;gap:20px">
+    <div class="card rel"><span class="mk">4</span>
+      <div class="cardhead"><h2>Skills</h2><span class="btn pri sm">+ Add skill</span></div>
+      <table><tr><th>Skill</th><th>Category</th><th>Self-declared</th><th>Trainer-assessed</th><th>Status</th></tr><tr><td><b>Java</b></td><td>Programming Languages</td><td class='lvl'>Advanced<small>Self-declared</small></td><td class='lvl'>Intermediate<small>Trainer-assessed</small></td><td><span class='tag r'>Reviewed</span></td></tr><tr><td><b>SQL</b></td><td>Databases</td><td class='lvl'>Intermediate<small>Self-declared</small></td><td class='lvl'><span class=none>&mdash;</span><small>Not assessed yet</small></td><td><span class='tag p'>Pending</span></td></tr><tr><td><b>Spring Boot</b></td><td>Frameworks</td><td class='lvl'>Intermediate<small>Self-declared</small></td><td class='lvl'><span class=none>&mdash;</span><small>Not assessed yet</small></td><td><span class='tag c'>Changes required</span></td></tr><tr><td><b>Git</b></td><td>Tools</td><td class='lvl'>Advanced<small>Self-declared</small></td><td class='lvl'>Advanced<small>Trainer-assessed</small></td><td><span class='tag r'>Reviewed</span></td></tr><tr><td><b>Teamwork</b></td><td>Soft Skills</td><td class='lvl'>Expert<small>Self-declared</small></td><td class='lvl'><span class=none>&mdash;</span><small>Not assessed yet</small></td><td><span class='tag p'>Pending</span></td></tr></table>
+    </div>
+    <div class="card rel"><span class="mk">5</span>
+      <div class="cardhead"><h2>Certifications</h2><span class="btn pri sm">+ Add certification</span></div>
+      <table><tr><th>Certification</th><th>Issuing organisation</th><th>Issued</th><th>Expires</th><th>File</th><th>Status</th></tr><tr><td><b>AWS Certified Cloud Practitioner</b></td><td>Amazon Web Services</td><td>01/03/2026</td><td>01/03/2029</td><td class='file'>&#128196; aws-ccp.pdf</td><td><span class='tag r'>Reviewed</span></td></tr><tr><td><b>Oracle Certified Associate, Java SE 8</b></td><td>Oracle</td><td>15/09/2025</td><td><span class=none>No expiry</span></td><td class='file'>&#128196; oca-java.pdf</td><td><span class='tag p'>Pending</span></td></tr><tr><td><b>Scrum Fundamentals Certified</b></td><td>SCRUMstudy</td><td>10/02/2024</td><td>05/02/2027<br><span class=warn>&#9888; Expiring</span></td><td class='file'>&#128196; sfc.png</td><td><span class='tag c'>Changes required</span></td></tr></table>
+      <div class="note">&#9432; Reviewed records were checked internally by Code.Hub. Internal review does not mean verification by the issuing organisation.</div>
+    </div>
+  </div>
+</div></body></html>

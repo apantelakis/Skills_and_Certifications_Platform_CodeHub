@@ -1,0 +1,23 @@
+# Local development services.
+# Start:  docker compose up -d
+# Stop:   docker compose down        (add -v to also delete the database data)
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: codehub-skills-db
+    environment:
+      POSTGRES_DB: skills_platform
+      POSTGRES_USER: skills_app
+      POSTGRES_PASSWORD: skills_app_dev   # development only - never reuse in production
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skills_app -d skills_platform"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
